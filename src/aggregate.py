@@ -105,8 +105,8 @@ def write_workbook(bulletins: list[Bulletin], path=None) -> str:
     ws.title = "Referee Summary"
     headers = [
         "Referee", "Matches officiated", "Yellow cards",
-        "Player red cards (squalifiche)", "Staff interdictions",
-        "Fines (count)", "Fines total €", "Competitions",
+        "Player red cards (squalifiche)", "Total cards", "Cards / game",
+        "Staff interdictions", "Fines (count)", "Fines total €", "Competitions",
     ]
     ws.append(headers)
     ordered = sorted(
@@ -114,12 +114,15 @@ def write_workbook(bulletins: list[Bulletin], path=None) -> str:
         key=lambda r: (r.referee == "UNASSIGNED", -(r.yellow + r.squalifica + r.interdizione), r.referee),
     )
     for r in ordered:
+        total_cards = r.yellow + r.squalifica  # cards shown to players (yellows + reds)
+        cards_per_game = round(total_cards / r.matches, 2) if r.matches else 0
         ws.append([
-            r.referee, r.matches, r.yellow, r.squalifica, r.interdizione,
-            r.fines_count, round(r.fines_total, 2), ", ".join(sorted(r.categories)),
+            r.referee, r.matches, r.yellow, r.squalifica, total_cards, cards_per_game,
+            r.interdizione, r.fines_count, round(r.fines_total, 2), ", ".join(sorted(r.categories)),
         ])
     for row in range(2, ws.max_row + 1):
-        ws.cell(row=row, column=7).number_format = '#,##0.00'
+        ws.cell(row=row, column=6).number_format = '0.00'       # Cards / game
+        ws.cell(row=row, column=9).number_format = '#,##0.00'   # Fines total €
     _style_header(ws, len(headers))
     _autosize(ws)
 
