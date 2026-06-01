@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/pdfs/
+data/text/
+manifest.json
+output/*.xlsx
+output/parse_warnings.log
+.DS_Store
