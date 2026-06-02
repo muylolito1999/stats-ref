@@ -12,6 +12,7 @@ Layout of a communiqué (one page of plain text), learned empirically from the 2
           AMMONIZIONI - 1°/2°/3°/4° Cartellino Giallo   -> YELLOW cards (each bullet = 1 yellow;
                                                             the ordinal is the player's season tally, ignored)
         ILLECITI TECNICI A CARICO DI GIOCATORI - SQUALIFICHE   -> player red cards / suspensions
+                                               (- SEGNALAZIONI -> post-match player suspensions)
         ILLECITI TECNICI A CARICO DI TESSERATI - INTERDIZIONI  -> coach/staff bans
         ILLECITI TECNICI A CARICO DI SOGGETTI AFFILIATI - MULTE -> club fines ("MULTA DI EURO n,nn")
 
@@ -192,11 +193,24 @@ class Bulletin:
 
 
 # --- Text extraction ------------------------------------------------------------------
-def extract_text(pdf_path: str | Path) -> str:
+def _text_cache_path(pdf_path: Path) -> Path:
+    return cfg.TEXT_DIR / (pdf_path.stem + ".txt")
+
+
+def text_cache_is_fresh(pdf_path: str | Path) -> bool:
+    """True when cached text exists and is at least as new as the PDF."""
+    pdf_path = Path(pdf_path)
+    cache = _text_cache_path(pdf_path)
+    if not cache.exists() or not pdf_path.exists():
+        return False
+    return cache.stat().st_mtime >= pdf_path.stat().st_mtime
+
+
+def extract_text(pdf_path: str | Path, *, force: bool = False) -> str:
     """Extract text, caching to data/text/<stem>.txt to avoid re-parsing PDFs."""
     pdf_path = Path(pdf_path)
-    cache = cfg.TEXT_DIR / (pdf_path.stem + ".txt")
-    if cache.exists():
+    cache = _text_cache_path(pdf_path)
+    if not force and text_cache_is_fresh(pdf_path):
         return cache.read_text()
     with pdfplumber.open(pdf_path) as pdf:
         text = "\n".join((pg.extract_text() or "") for pg in pdf.pages)
@@ -332,12 +346,28 @@ def parse_bulletin(category: str, title: str, date: str, pdf_path: str) -> Bulle
             flush(); section = YELLOW; continue
         if DOUBLE_YELLOW_HEADER_RE.match(up):
             flush(); section = DOUBLE_YELLOW; continue
+        # "ILLECITI TECNICI A CARICO DI <who>" opens a typed sanction section. The subtype
+        # keyword selects the type; SEGNALAZIONI are post-match player suspensions (also
+        # squalifiche). An unrecognized subtype is *logged* instead of silently swallowing the
+        # bullets that follow, so a new header variant fails loudly rather than dropping data.
         if "A CARICO DI GIOCATORI" in up:
-            flush(); section = SQUALIFICA if "SQUALIFICHE" in up else None; continue
+            flush()
+            section = SQUALIFICA if ("SQUALIFICHE" in up or "SEGNALAZIONI" in up) else None
+            if section is None:
+                b.warnings.append(f"unrecognized player-sanction header, entries skipped: {line!r}")
+            continue
         if "A CARICO DI TESSERATI" in up:
-            flush(); section = INTERDIZIONE if "INTERDIZIONI" in up else None; continue
+            flush()
+            section = INTERDIZIONE if "INTERDIZIONI" in up else None
+            if section is None:
+                b.warnings.append(f"unrecognized staff-sanction header, entries skipped: {line!r}")
+            continue
         if "A CARICO DI SOGGETTI" in up:
-            flush(); section = MULTA if "MULTE" in up else None; continue
+            flush()
+            section = MULTA if "MULTE" in up else None
+            if section is None:
+                b.warnings.append(f"unrecognized affiliate-sanction header, entries skipped: {line!r}")
+            continue
 
         # 3) Bullet entry start
         if line[0] in "-–•":
@@ -473,11 +503,43 @@ def canonicalize_referees(bulletins: list[Bulletin]) -> None:
             s.referee = canon(s.referee)
 
 
-def parse_all(entries) -> list[Bulletin]:
+def parse_all(entries, *, only_missing: bool = False) -> list[Bulletin]:
+    """Parse manifest entries into bulletins.
+
+    When only_missing is True, re-parse only new/changed PDFs and load the rest from
+    data/bulletin_cache/ so the exported workbook still contains the full season.
+    A prior full run (without --only-missing) must have populated the cache.
+    """
+    from .bulletin_cache import has_bulletin_cache, load_bulletin, save_bulletin
+
     bulletins: list[Bulletin] = []
+    parsed = loaded = 0
     for e in entries:
         if not e.pdf_path:
             continue
-        bulletins.append(parse_bulletin(e.category, e.title, e.date, e.pdf_path))
+        pdf = Path(e.pdf_path)
+        use_cache = (
+            only_missing
+            and text_cache_is_fresh(pdf)
+            and has_bulletin_cache(pdf)
+        )
+        if use_cache:
+            try:
+                bulletins.append(load_bulletin(pdf))
+                loaded += 1
+                continue
+            except (TypeError, KeyError, ValueError) as exc:
+                # Corrupt or schema-incompatible cache (e.g. dataclass fields changed
+                # since it was written) -> fall through to a fresh parse.
+                print(f"  cache unreadable for {pdf.name} ({exc}); re-parsing")
+        b = parse_bulletin(e.category, e.title, e.date, e.pdf_path)
+        save_bulletin(b)
+        bulletins.append(b)
+        parsed += 1
+    if only_missing:
+        print(
+            f"Incremental parse: {parsed} bulletin(s) parsed, "
+            f"{loaded} loaded from cache"
+        )
     canonicalize_referees(bulletins)
     return bulletins

@@ -3,7 +3,8 @@ __pycache__/
 *.pyc
 data/pdfs/
 data/text/
-manifest.json
+data/bulletin_cache/
+data/manifest.json
 output/*.xlsx
 output/parse_warnings.log
 .DS_Store

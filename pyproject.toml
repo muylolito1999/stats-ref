@@ -1,0 +1,10 @@
+[project]
+name = "stats-ref"
+version = "0.1.0"
+description = "FIR Giudice Sportivo referee stats extractor"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

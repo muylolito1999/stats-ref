@@ -43,11 +43,22 @@ python -m src.main
 # Reuse already-downloaded PDFs (no network)
 python -m src.main --skip-download
 
+# Another season (folder name on federugby.it)
+python -m src.main --season "Stagione Sportiva 2026/27"
+# or: FIR_SEASON="Stagione Sportiva 2026/27" python -m src.main --skip-download
+
+# Incremental: re-parse new/changed PDFs, merge with cached bulletins, rewrite full workbook
+python -m src.main --skip-download --only-missing
+# (requires at least one prior full run without --only-missing to populate data/bulletin_cache/)
+
 # Quick smoke test on one category
 python -m src.main --category "Serie B" --limit 3
+
+# Custom output path
+python -m src.main --output output/my_stats.xlsx
 ```
 
-Output: `output/referee_stats_2025_26.xlsx` with three sheets:
+Default output: `output/referee_stats_2025_26.xlsx` (derived from the active season name) with three sheets:
 1. **Referee Summary** — one row per referee with season totals.
 2. **Sanction Detail** — one row per individual sanction (referee, club, match, article, fine, raw text).
 3. **Matches** — one row per match with its referee.
@@ -66,6 +77,15 @@ Any parsing gaps are logged to `output/parse_warnings.log`.
 
 Downloaded PDFs (`data/pdfs/`), extracted text (`data/text/`), the manifest and the output workbook
 are git-ignored; re-run the pipeline to regenerate them.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+Tests use small text fixtures under `tests/fixtures/` (no network, no PDFs).
 
 ## Notes & limitations
 
